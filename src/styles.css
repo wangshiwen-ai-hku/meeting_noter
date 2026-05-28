@@ -4,14 +4,15 @@
 
 @layer base {
   body {
-    @apply bg-[#fbfbf8] text-[#1f2328] antialiased;
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    letter-spacing: -0.01em;
+    @apply bg-[#e2e8f0] text-ink antialiased;
+    font-family: "Georgia", "Times New Roman", "Noto Serif SC", "STSong", "SimSun", "Songti SC", serif;
+    letter-spacing: 0.03em;
+    line-height: 2.0;
   }
   
   h1, h2, h3, h4, h5, h6 {
-    font-family: 'Outfit', sans-serif;
-    @apply tracking-tight;
+    font-family: "Outfit", "Georgia", "Noto Serif SC", "STSong", serif;
+    @apply tracking-wide;
   }
 }
 
@@ -36,11 +37,11 @@ button {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(31, 35, 40, 0.08);
+  background: rgba(19, 34, 122, 0.12);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(31, 35, 40, 0.16);
+  background: rgba(19, 34, 122, 0.24);
 }
 
 /* Base Classes */
@@ -49,7 +50,7 @@ button {
 }
 
 .control.primary {
-  @apply border-accent bg-accent text-white hover:bg-[#195c56] hover:border-[#195c56] hover:text-white shadow-sm;
+  @apply border-accent bg-accent text-white hover:bg-[#0c164f] hover:border-[#0c164f] hover:text-white shadow-sm;
 }
 
 .icon-control {
@@ -57,15 +58,15 @@ button {
 }
 
 .panel {
-  @apply rounded-xl border border-[#e4e6e3] bg-white p-6 transition-all duration-300;
-  box-shadow: 0 2px 8px -2px rgba(31, 35, 40, 0.03), 0 1px 3px -1px rgba(31, 35, 40, 0.02);
+  @apply rounded-2xl border border-slate-200 bg-white p-6 transition-all duration-300;
+  box-shadow: 0 4px 12px -2px rgba(15, 23, 42, 0.05), 0 2px 4px -1px rgba(15, 23, 42, 0.03);
 }
 
 .panel-title {
   @apply flex items-center gap-2 text-sm font-semibold text-ink tracking-tight;
 }
 
-/* Pulse animation for recording dot */
+/* Pulse animation for recording dot & AI cursor */
 @keyframes pulse-glow {
   0%, 100% {
     transform: scale(1);
@@ -80,28 +81,82 @@ button {
   animation: pulse-glow 2s infinite ease-in-out;
 }
 
+@keyframes pulse-purple {
+  0%, 100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(19, 34, 122, 0.4);
+  }
+  50% {
+    transform: scale(1.08);
+    box-shadow: 0 0 0 8px rgba(19, 34, 122, 0);
+  }
+}
+.pulse-ai {
+  animation: pulse-purple 2.5s infinite ease-in-out;
+}
+
+/* Shimmer effect for updating paragraph */
+@keyframes shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+.shimmer-active {
+  background: linear-gradient(90deg, #f4f4f2 25%, #e8eae6 50%, #f4f4f2 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.5s infinite;
+  border-radius: 4px;
+}
+
+/* Interactive editable paragraph in targeting mode */
+.editable-paragraph-hover {
+  @apply relative p-2 -mx-2 rounded-lg border border-transparent transition-all duration-200 cursor-crosshair;
+}
+
+.editable-paragraph-hover:hover {
+  @apply border-dashed border-accent/40 bg-accent/[0.02] shadow-sm;
+}
+
+/* Chat bubble styling */
+.chat-msg {
+  @apply max-w-[80%] rounded-2xl p-4 text-sm leading-relaxed;
+}
+
+.chat-msg.user {
+  @apply bg-accent text-white rounded-br-none self-end;
+}
+
+.chat-msg.assistant {
+  @apply bg-zinc-50 border border-[#e4e6e3] text-zinc-800 rounded-bl-none self-start;
+}
+
 /* Markdown Rendering Engine Styling */
 .markdown-body {
-  color: #27272a; /* zinc-800 */
-  line-height: 1.8;
-  font-size: 0.95rem;
+  color: #1e293b; /* slate-800 */
+  line-height: 2.0;
+  font-size: 1.02rem;
+  letter-spacing: 0.04em;
 }
 
 .markdown-body h1 {
-  @apply mb-5 border-b border-[#e4e6e3] pb-3 text-2xl font-bold tracking-tight text-ink mt-2;
+  @apply mb-6 border-b border-slate-200 pb-3 text-2xl font-bold tracking-wide text-slate-900 mt-2;
 }
 
 .markdown-body h2 {
-  @apply mb-3 mt-6 text-lg font-semibold tracking-tight text-accent;
+  @apply mb-4 mt-6 text-lg font-semibold tracking-wide text-accent;
 }
 
 .markdown-body p {
-  @apply my-3 text-zinc-700 leading-relaxed;
+  @apply my-4 text-slate-700;
+  line-height: 2.0;
 }
 
 .markdown-body ul,
 .markdown-body ol {
-  @apply my-3 pl-6 text-zinc-700;
+  @apply my-4 pl-6 text-slate-700;
 }
 
 .markdown-body ul {
@@ -113,7 +168,8 @@ button {
 }
 
 .markdown-body li {
-  @apply my-1.5 leading-relaxed;
+  @apply my-2.5;
+  line-height: 2.0;
 }
 
 .markdown-body code {
@@ -122,4 +178,23 @@ button {
 
 .markdown-body pre {
   @apply my-4 overflow-auto rounded-lg bg-[#fcfcfb] border border-[#e4e6e3] p-4 font-mono text-xs;
+}
+
+/* Notebook Visual Styles */
+.notebook-ring {
+  background: linear-gradient(to right, #cbd5e1 0%, #f8fafc 40%, #94a3b8 80%, #64748b 100%);
+  box-shadow: 0 2px 4px rgba(15, 23, 42, 0.1), inset 0 1px 1px rgba(255, 255, 255, 0.8);
+}
+
+.notebook-slot {
+  background: #0f172a;
+  box-shadow: inset 0 1.5px 3px rgba(0, 0, 0, 0.7);
+}
+
+.notebook-page-left {
+  box-shadow: -5px 0 15px -5px rgba(0, 0, 0, 0.15), 5px 0 10px -2px rgba(0, 0, 0, 0.05);
+}
+
+.notebook-page-right {
+  box-shadow: 5px 0 15px -5px rgba(0, 0, 0, 0.15), -5px 0 10px -2px rgba(0, 0, 0, 0.05);
 }

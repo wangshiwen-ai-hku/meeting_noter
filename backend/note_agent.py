@@ -5,6 +5,7 @@ from datetime import datetime
 from typing import List, Optional, TypedDict, Union
 
 from backend.llm_logging import log_llm_event
+from backend.llm_runtime import invoke_with_model_limit, is_rate_limit_error, is_transient_model_error
 
 
 class Utterance(TypedDict, total=False):
@@ -32,10 +33,20 @@ SYSTEM_PROMPT = """你是一个高质量会议纪要和课堂笔记 agent，目�
 2. 最近 ASR 滑动窗口，包含 speaker / start_time / end_time / text；
 3. 本轮新增 ASR utterances。
 
-请输出一份像真人手写课堂/会议笔记的 Markdown。
-组织方式：时间顺序优先，其次按自然主题分级。不要使用“摘要 / 要点 / 结构脉络 / 结构化信息 / 最新变化”这类功能区标题。
+请输出一份像真人手写课堂/会议笔记的 Markdown，必须有清晰的结构化信息。
+组织方式：时间顺序优先，其次按自然主题分级。不要使用“摘要 / 要点 / 结构脉络 / 结构化信息 / 最新变化”这类空泛功能区标题。
 标题必须来自内容本身，例如“开场介绍”“课程信息”“第一位发言人”“讨论到的关键判断”“后续任务”等。
 如果某个板块没有真实内容，就不要创建该板块。
+
+Markdown 结构要求：
+- 必须使用分级标题：整份笔记用 `#` 或 `##` 表示主题，子议题用 `###`，不要只有一串平铺 bullet。
+- 每个主要标题下优先使用无序列表；当内容天然有步骤、顺序、阶段、论证链时使用有序列表。
+- 必须适度使用嵌套列表表达“观点-依据-例子-结论”的层级，嵌套深度通常 2 层，最多 3 层。
+- 可以使用加粗关键词，例如 `- **判断**：...`，但不要滥用表格。
+- 明确的问题、结论要从普通信息中分出来，形成独立小节或二级 bullet。
+- 只有原文明确出现“需要/负责/截止/安排/提交/跟进/下周/明天”等任务信号时，才生成行动项。
+- 不要把剧情、观点、广告口播、课堂内容、创作想法脑补成 checklist 或待办任务。
+- 不要输出单层大纲，不要把每句话都做成同级 bullet。
 
 质量要求：
 - 删除寒暄、口头禅、重复句、无意义 filler。
@@ -192,7 +203,8 @@ def build_chronological_sections(
     process_points = infer_process_points(text)
     if process_points:
         sections.append("## 流程进展")
-        sections.extend(f"- {point}" for point in process_points)
+        for index, point in enumerate(process_points, 1):
+            sections.append(f"{index}. {point}")
         sections.append("")
 
     names = extract_participant_mentions(text)
@@ -200,7 +212,9 @@ def build_chronological_sections(
         sections.append("## 相关人物")
         for name in names:
             detail = infer_person_detail(name, text)
-            sections.append(f"- {name}" + (f"：{detail}" if detail else ""))
+            sections.append(f"- **{name}**")
+            if detail:
+                sections.append(f"  - 背景：{detail}")
         sections.append("")
 
     knowledge_points = []
@@ -209,19 +223,37 @@ def build_chronological_sections(
             knowledge_points.append(item)
     if knowledge_points:
         sections.append("## 记录重点")
-        sections.extend(f"- {point}" for point in knowledge_points[:6])
+        for point in knowledge_points[:6]:
+            label, detail = split_point_label(point)
+            sections.append(f"- **{label}**" + (f"：{detail}" if detail else ""))
         sections.append("")
 
     if actions:
         sections.append("## 后续任务")
-        sections.extend(actions)
+        for action in actions:
+            sections.append(action)
+            sections.append("  - 状态：待确认")
         sections.append("")
 
     if not sections and bullets:
         sections.append("## 记录")
-        sections.extend(f"- {rewrite_bullet(item)}" for item in bullets[:6])
+        for item in bullets[:6]:
+            label, detail = split_point_label(rewrite_bullet(item))
+            sections.append(f"- **{label}**" + (f"：{detail}" if detail else ""))
         sections.append("")
     return sections
+
+
+def split_point_label(text: str) -> tuple:
+    text = text.strip(" -")
+    for sep in ("：", ":", "，", ","):
+        if sep in text:
+            label, detail = text.split(sep, 1)
+            label = head_text(label.strip(), 14)
+            return label or "要点", detail.strip()
+    if len(text) <= 18:
+        return text, ""
+    return head_text(text, 14), text
 
 
 def infer_title(
@@ -443,7 +475,7 @@ def has_real_actions(actions: List[str]) -> bool:
 
 def default_note_model() -> str:
     if os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or not os.getenv("OPENAI_API_KEY"):
-        return "gemini-3.1-flash"
+        return "gemini-3.1-flash-lite"
     return os.getenv("OPENAI_MODEL", "gpt-4o-mini")
 
 
@@ -520,6 +552,7 @@ class NoteAgent:
             "本轮新增 ASR:\n"
             f"{new_text}\n\n"
             "请基于新增内容更新整份笔记，只输出 Markdown。不要沿用固定模板；按内容自然组织层级。"
+            "这份笔记必须使用分级标题、有序/无序列表和适度嵌套列表，避免平铺 bullet。"
         )
         started = time.time()
         try:
@@ -570,7 +603,12 @@ class NoteAgent:
         for model_name in self._note_model_candidates():
             try:
                 llm, HumanMessage, SystemMessage = self._build_chat_model(model_name)
-                response = llm.invoke([SystemMessage(content=system_prompt), HumanMessage(content=user_prompt)])
+                response = invoke_with_model_limit(
+                    "note_delta",
+                    model_name,
+                    lambda: llm.invoke([SystemMessage(content=system_prompt), HumanMessage(content=user_prompt)]),
+                    attempts=1,
+                )
                 if model_name != requested_model and last_error:
                     log_llm_event("note_model_fallback", {
                         "requested_model": requested_model,
@@ -581,7 +619,7 @@ class NoteAgent:
                 return response, model_name
             except Exception as exc:
                 last_error = exc
-                if not is_missing_model_error(exc):
+                if not is_missing_model_error(exc) and not is_rate_limit_error(exc) and not is_transient_model_error(exc):
                     raise
         raise last_error or RuntimeError("没有可用的 note agent 模型")
 
@@ -591,9 +629,6 @@ class NoteAgent:
         candidates = [
             self.resolved_model_name,
             self.model_name,
-            "gemini-3.5-flash",
-            "gemini-3-flash-preview",
-            "gemini-flash-latest",
             "gemini-3.1-flash-lite",
         ]
         output = []
@@ -614,12 +649,12 @@ class NoteAgent:
                 from langchain_google_genai import ChatGoogleGenerativeAI
             except Exception as exc:
                 raise RuntimeError("缺少 langchain-google-genai 依赖，请安装 requirements.txt") from exc
-            os.environ.setdefault("GOOGLE_API_KEY", gemini_key)
             llm = ChatGoogleGenerativeAI(
                 model=model_name or self.model_name,
+                api_key=gemini_key,
                 temperature=0.15,
-                timeout=30,
-                max_retries=1,
+                request_timeout=float(os.getenv("NOTE_AGENT_TIMEOUT_SECONDS", "18")),
+                retries=0,
             )
             return llm, HumanMessage, SystemMessage
 

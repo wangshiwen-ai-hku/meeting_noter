@@ -18,7 +18,9 @@ async def read_http_request(reader):
         if ":" in line:
             key, value = line.split(":", 1)
             headers[key.strip().lower()] = value.strip()
-    return method, parsed.path, parse_qs(parsed.query), headers
+    content_length = int(headers.get("content-length", "0") or 0)
+    body = await reader.readexactly(content_length) if content_length > 0 else b""
+    return method, parsed.path, parse_qs(parsed.query), headers, body
 
 
 async def write_http_response(writer, status, body, content_type="application/json; charset=utf-8"):

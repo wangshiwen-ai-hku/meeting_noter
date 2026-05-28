@@ -9,7 +9,7 @@ from typing import Callable, Dict, List, Optional
 from backend.asr_consumer import AsrConsumer
 from backend.env import ASR_SDK_DIR
 from backend.llm_logging import log_llm_event
-from backend.note_agent import NoteAgent
+from backend.note_agent import NoteAgent, fallback_note
 from backend.utterance_corrector import UtteranceCorrector
 
 
@@ -325,7 +325,23 @@ class MeetingSession:
                 self.pending_note_utterances.clear()
         if len(utterances) < self.note_min_chunks:
             return
-        note = await asyncio.to_thread(self.note_agent.add_utterances, utterances)
+        deadline = float(os.getenv("NOTE_AGENT_DEADLINE_SECONDS", "22"))
+        try:
+            note = await asyncio.wait_for(
+                asyncio.to_thread(self.note_agent.add_utterances, utterances),
+                timeout=deadline,
+            )
+        except asyncio.TimeoutError:
+            with self.lock:
+                self.pending_note_utterances = utterances + self.pending_note_utterances
+            fallback_state = fallback_note(self.note_agent.state)
+            note = fallback_state.get("rolling_note", "")
+            log_llm_event("note_delta_timeout", {
+                "deadline_seconds": deadline,
+                "reason": reason,
+                "new_utterance_count": len(utterances),
+                "fallback_note": note,
+            })
         if note:
             await self.emit({
                 "type": "note_update",

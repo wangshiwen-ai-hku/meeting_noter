@@ -10,6 +10,7 @@ if str(ROOT_DIR) not in sys.path:
 
 from backend.asr_session import MeetingSession
 from backend.env import load_dotenv
+from backend.note_interaction import NoteInteractionAgent
 from backend.protocol import (
     read_http_request,
     read_ws_frame,
@@ -23,12 +24,19 @@ from backend.protocol import (
 HOST = "127.0.0.1"
 PORT = 8765
 SESSIONS = {}
+INTERACTION_AGENT = NoteInteractionAgent()
 
 
 async def create_session():
     session_id = str(uuid.uuid4())
     SESSIONS[session_id] = {"created": True}
     return {"session_id": session_id, "ws_url": f"/ws?session_id={session_id}"}
+
+
+def parse_json_body(body):
+    if not body:
+        return {}
+    return json.loads(body.decode("utf-8"))
 
 
 async def handle_ws(reader, writer, query):
@@ -86,7 +94,7 @@ async def handle_ws(reader, writer, query):
 
 async def handle_client(reader, writer):
     try:
-        method, path, query, headers = await read_http_request(reader)
+        method, path, query, headers, body = await read_http_request(reader)
     except Exception:
         writer.close()
         await writer.wait_closed()
@@ -96,6 +104,12 @@ async def handle_client(reader, writer):
         await write_http_response(writer, "204 No Content", b"")
     elif method == "POST" and path == "/api/sessions":
         await write_http_response(writer, "200 OK", await create_session())
+    elif method == "POST" and path == "/api/ai/chat":
+        payload = parse_json_body(body)
+        await write_http_response(writer, "200 OK", await asyncio.to_thread(INTERACTION_AGENT.chat, payload))
+    elif method == "POST" and path == "/api/ai/rewrite":
+        payload = parse_json_body(body)
+        await write_http_response(writer, "200 OK", await asyncio.to_thread(INTERACTION_AGENT.rewrite_block, payload))
     elif method == "GET" and path == "/api/health":
         await write_http_response(writer, "200 OK", {"ok": True})
     elif path == "/ws" and headers.get("upgrade", "").lower() == "websocket":

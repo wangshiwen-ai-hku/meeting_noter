@@ -5,11 +5,11 @@ export default {
   theme: {
     extend: {
       colors: {
-        ink: "#1f2328",
-        muted: "#626b74",
-        line: "#d8ddd9",
-        paper: "#fbfbf8",
-        accent: "#1f6f68",
+        ink: "#1e293b",
+        muted: "#64748b",
+        line: "#cbd5e1",
+        paper: "#ffffff",
+        accent: "#13227a",
         amber: "#b26a22",
       },
       boxShadow: {

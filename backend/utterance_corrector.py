@@ -103,12 +103,12 @@ class UtteranceCorrector:
             raise RuntimeError("缺少 Gemini utterance 修正依赖，请安装 requirements.txt") from exc
 
         gemini_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
-        os.environ.setdefault("GOOGLE_API_KEY", gemini_key)
         llm = ChatGoogleGenerativeAI(
             model=self.model_name,
+            api_key=gemini_key,
             temperature=0,
-            timeout=float(os.getenv("UTTERANCE_CORRECTION_TIMEOUT_SECONDS", "6")),
-            max_retries=0,
+            request_timeout=float(os.getenv("UTTERANCE_CORRECTION_TIMEOUT_SECONDS", "10")),
+            retries=0,
         )
         return llm, HumanMessage, SystemMessage
 
